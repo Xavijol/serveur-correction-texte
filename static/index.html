@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Éditeur — nettoyage sur mesure</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>Éditeur + nettoyage</h1>
+    <p class="subtitle">Fichiers dans <code>workspace/</code> — chaîne d’étapes (regex Python) appliquée dans l’ordre.</p>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <h2>Fichiers</h2>
+      <ul id="file-list" class="file-list"></ul>
+      <button type="button" id="btn-new" class="btn secondary">Nouveau fichier…</button>
+    </aside>
+
+    <main class="editor-panel">
+      <div class="toolbar">
+        <span id="current-file" class="current-file">Aucun fichier</span>
+        <div class="toolbar-actions">
+          <button type="button" id="btn-undo-clean" class="btn secondary-inline" disabled>Annuler dernière action</button>
+          <button type="button" id="btn-save-as" class="btn secondary-inline" title="Chrome, Edge, Opera : fenêtre Enregistrer de Windows. Firefox : saisie du chemin dans workspace. Raccourci : Ctrl+Maj+S.">Enregistrer sous…</button>
+          <button type="button" id="btn-export-docx" class="btn secondary-inline" title="Arial 14 pt, timecode = ligne entière en gras. Chrome / Edge / Opera : même fenêtre « Enregistrer sous » que pour le texte. Firefox : nom du fichier puis téléchargement.">Exporter Word (.docx)</button>
+          <button type="button" id="btn-save" class="btn" disabled>Enregistrer</button>
+        </div>
+      </div>
+      <textarea id="editor" spellcheck="true" placeholder="Ouvrez un fichier ou collez du texte, puis définissez les étapes à droite."></textarea>
+      <p id="status" class="status" aria-live="polite"></p>
+    </main>
+
+    <aside class="rules-panel">
+      <h2>Instructions de nettoyage</h2>
+      <p class="rules-hint">Ajoutez des étapes <strong>de haut en bas</strong>. Syntaxe <a href="https://docs.python.org/3/library/re.html" target="_blank" rel="noopener">regex Python</a>. Drapeaux : <code>i</code> casse, <code>m</code> lignes, <code>s</code> point = retour ligne. Pour « supprimer / garder des lignes », <strong>plusieurs lignes dans le champ = motifs en OU</strong> ; les lignes <code># …</code> sont des commentaires.</p>
+
+      <details class="hints">
+        <summary>Exemples rapides</summary>
+        <ul class="hint-list">
+          <li><strong>Plans INT./EXT. de scénario</strong> (<code>10.121B INT. BUS</code>, <code>1.10 ext</code>, <code>10.5int</code>) : « Supprimer les lignes qui contiennent », une seule ligne de motif <code>^\s*\d+\.\d+\s*[A-Za-z]?\s*(EXT|INT)\b.*$</code>, drapeaux <code>im</code>. Ajustez si vos numéros ont un autre format.</li>
+          <li><strong>Plusieurs familles de lignes</strong> : un motif par ligne (OU), par ex. <code>^\s*SCENE\s+\d+</code> puis ligne suivante <code>^---+$</code>.</li>
+          <li><strong>Enlever entre parenthèses</strong> : étape « Supprimer entre… », <code>(</code> et <code>)</code>.</li>
+          <li><strong>Remplacer une date</strong> : « Remplacer », <code>\d{2}/\d{2}/\d{4}</code> → <code>—</code>.</li>
+        </ul>
+      </details>
+
+      <div class="clean-actions">
+        <button type="button" id="btn-add-step" class="btn secondary-inline">+ Étape</button>
+        <button type="button" id="btn-apply-clean" class="btn">Appliquer au texte</button>
+      </div>
+
+      <div id="steps-container" class="steps-container"></div>
+
+      <details class="rules-library-box">
+        <summary>Librairie de règles</summary>
+        <p class="rules-hint">Règles réutilisables (regex ou Python), stockées dans <code>workspace/rules.json</code>. Testez sur le texte de l’éditeur avant d’enregistrer.</p>
+        <ul id="rules-list" class="rules-list"></ul>
+        <div class="rule-form">
+          <div class="field-row">
+            <label for="rule-name">Nom (identifiant unique)</label>
+            <input type="text" id="rule-name" class="input-full input-short" placeholder="ex. supprimer-int-ext" autocomplete="off" />
+          </div>
+          <div class="field-row">
+            <label for="rule-type">Type</label>
+            <select id="rule-type" class="input-full">
+              <option value="regex">Regex</option>
+              <option value="python">Script Python</option>
+            </select>
+          </div>
+          <div id="rule-regex-fields">
+            <div class="field-row">
+              <label for="rule-regex">Motif regex (Python)</label>
+              <textarea id="rule-regex" class="input-full" rows="3" placeholder="ex. ^\s*(INT|EXT):.*$"></textarea>
+            </div>
+            <div class="field-row">
+              <label for="rule-replacement">Remplacement (vide = supprimer)</label>
+              <input type="text" id="rule-replacement" class="input-full input-short" autocomplete="off" />
+            </div>
+            <div class="field-row">
+              <label for="rule-flags">Drapeaux (i, m, s)</label>
+              <input type="text" id="rule-flags" class="input-full input-short" placeholder="im" autocomplete="off" />
+            </div>
+          </div>
+          <div id="rule-python-fields" class="hidden">
+            <div class="field-row">
+              <label for="rule-python-code">Script Python</label>
+              <textarea id="rule-python-code" class="input-full" rows="8" placeholder="def transform(text: str) -> str:&#10;    return text"></textarea>
+            </div>
+          </div>
+          <div class="field-row">
+            <label for="rule-description">Description</label>
+            <textarea id="rule-description" class="input-full" rows="2" placeholder="À quoi sert cette règle…"></textarea>
+          </div>
+          <p id="rule-test-result" class="rule-test-result" aria-live="polite"></p>
+          <div class="clean-actions">
+            <button type="button" id="btn-rule-test" class="btn secondary-inline">Tester sur le texte</button>
+            <button type="button" id="btn-rule-save" class="btn secondary-inline" disabled>Enregistrer la règle</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="mistral-box">
+        <summary>IA cloud (Mistral)</summary>
+        <p class="rules-hint"><a href="https://console.mistral.ai" target="_blank" rel="noopener">Console Mistral</a> → clé API → variable d’environnement <code>MISTRAL_API_KEY</code> sur la machine qui lance uvicorn. Les offres gratuites ou d’essai sont soumises à des plafonds : en cas de limite, découpez le texte ou consultez <a href="https://docs.mistral.ai/getting-started/models/models_overview/" target="_blank" rel="noopener">la liste des modèles</a>.</p>
+        <p id="mistral-status" class="mistral-status" aria-live="polite"></p>
+        <div class="field-row">
+          <label for="mistral-model">Modèle</label>
+          <input type="text" id="mistral-model" class="input-full input-short" placeholder="mistral-small-latest" autocomplete="off" />
+        </div>
+        <div class="field-row">
+          <label for="mistral-instruction">Consigne en langage naturel</label>
+          <textarea id="mistral-instruction" class="input-full" rows="4" placeholder="Ex. : Supprime toutes les lignes de cadrage type INT./EXT. avec numéro. Supprime le texte entre parenthèses."></textarea>
+        </div>
+        <div class="clean-actions">
+          <button type="button" id="btn-mistral" class="btn">Nettoyer avec l’IA</button>
+        </div>
+        <p id="mistral-hint-length" class="rules-hint"></p>
+
+        <div class="regex-gen-section">
+          <h3 class="subsection-title">Générer une transformation (IA)</h3>
+          <p class="rules-hint">Décrit la transformation souhaitée ; le texte de l’éditeur sert d’exemple. L’IA choisit une <strong>regex</strong> ou un <strong>script Python</strong> selon la complexité.</p>
+          <div class="field-row">
+            <label for="regex-gen-type">Type préféré</label>
+            <select id="regex-gen-type" class="input-full">
+              <option value="">Auto (laisser l’IA choisir)</option>
+              <option value="regex">Regex uniquement</option>
+              <option value="python">Python uniquement</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="regex-gen-instruction">Consigne</label>
+            <textarea id="regex-gen-instruction" class="input-full" rows="3" placeholder="Ex. : Supprimer les lignes vides et normaliser les espaces multiples"></textarea>
+          </div>
+          <div class="clean-actions">
+            <button type="button" id="btn-generate-regex" class="btn secondary-inline">Générer transformation</button>
+          </div>
+          <div id="regex-gen-result" class="regex-gen-result hidden" aria-live="polite"></div>
+        </div>
+      </details>
+    </aside>
+  </div>
+
+  <script src="/static/app.js?v=apply1"></script>
+</body>
+</html>
